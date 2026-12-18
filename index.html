@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f5f5f2"><title>Mes notes</title>
+<style>
+:root{color-scheme:light;--bg:#f5f5f2;--panel:#fff;--ink:#20211f;--muted:#777970;--line:#e4e5df;--accent:#315c4b;--soft:#edf2ee}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+header{padding:24px max(20px,calc((100vw - 1100px)/2));border-bottom:1px solid var(--line);background:#fff}
+h1{font-size:25px;margin:0;font-weight:650}header p{margin:4px 0 0;color:var(--muted);font-size:13px}
+main{max-width:1100px;margin:24px auto;padding:0 18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:16px}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}input,select,button{font:inherit;border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:white;color:var(--ink)}
+input:focus,select:focus{outline:2px solid #9ab5a5;outline-offset:1px}input[type=password]{flex:1;min-width:210px}
+button{cursor:pointer;background:var(--accent);border-color:var(--accent);color:white;font-weight:600}button.secondary{background:white;color:var(--ink);border-color:var(--line)}
+#filters{display:grid;grid-template-columns:1fr 190px 190px;gap:10px}#search{width:100%}
+#status{color:var(--muted);font-size:13px;margin:10px 0 0}.layout{display:grid;grid-template-columns:minmax(260px, .85fr) minmax(0,1.4fr);gap:16px;align-items:start}
+#notes{padding:0;overflow:hidden}.note{padding:14px 16px;border-bottom:1px solid var(--line);cursor:pointer}.note:last-child{border:0}.note:hover,.note.active{background:var(--soft)}
+.note h3{font-size:15px;margin:0 0 4px;font-weight:650}.meta{font-size:12px;color:var(--muted)}.summary{font-size:13px;color:#55584f;margin:5px 0 0}
+.tag{display:inline-block;background:var(--soft);border-radius:20px;padding:2px 8px;font-size:11px;margin:5px 4px 0 0;color:#43594c}
+#detail h2{font-size:20px;margin:0 0 5px}#detail h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);margin:18px 0 6px}
+#detail p{white-space:pre-wrap;margin:6px 0}#detail ul{padding-left:20px;margin:4px 0}#detail li{margin:3px 0}
+.empty{padding:24px;color:var(--muted);text-align:center}.hidden{display:none!important}
+@media(max-width:720px){main{margin:14px auto}#filters{grid-template-columns:1fr 1fr}#search{grid-column:1/-1}.layout{grid-template-columns:1fr}.panel{padding:13px}#notes{max-height:42vh;overflow:auto}}
+</style></head>
+<body>
+<header><h1>Mes notes</h1><p>Répertoire personnel · recherche et consultation</p></header>
+<main>
+<section class="panel" id="login">
+ <div class="row"><input id="token" type="password" placeholder="APP_TOKEN" autocomplete="off" aria-label="APP_TOKEN"><button id="connect">Ouvrir mes notes</button></div>
+ <div id="status">Le jeton reste uniquement en mémoire dans cet onglet. Il n'est pas enregistré.</div>
+</section>
+<section id="app" class="hidden">
+ <div class="panel">
+  <div id="filters"><input id="search" placeholder="Rechercher dans les notes…"><select id="category"><option value="">Toutes les catégories</option></select><select id="project"><option value="">Tous les projets</option></select></div>
+  <div class="row" style="justify-content:space-between;margin-top:10px"><span id="count" class="meta"></span><button class="secondary" id="refresh">Actualiser</button></div>
+  <div id="status2" class="meta"></div>
+ </div>
+ <div class="layout"><section class="panel" id="notes"><div class="empty">Chargement…</div></section><section class="panel" id="detail"><div class="empty">Sélectionne une note pour afficher son contenu.</div></section></div>
+</section>
+</main>
+<script>
+(()=> {
+ const API='https://kjwnskmngmkdhcdrtpbc.supabase.co/functions/v1/notes-directory-api';
+ let token='', notes=[], selected=null;
+ const $=id=>document.getElementById(id);
+ const arr=v=>Array.isArray(v)?v:(v==null?[]:[v]);
+ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ const date=v=>{if(!v)return '';const d=new Date(v);return isNaN(d)?'':d.toLocaleString('fr-BE',{dateStyle:'medium',timeStyle:'short'});};
+ function setStatus(s){$('status2').textContent=s;}
+ async function load(){
+  setStatus('Chargement…');
+  const r=await fetch(API,{headers:{'x-app-token':token}});
+  const data=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(data.error||('Erreur HTTP '+r.status));
+  notes=Array.isArray(data.notes)?data.notes:[];
+  fillFilters();render();setStatus('Données chargées depuis Supabase.');
+ }
+ function fillFilters(){
+  const categories=[...new Set(notes.map(n=>n.category).filter(Boolean))].sort();
+  const projects=[...new Set(notes.flatMap(n=>arr(n.projects)).filter(Boolean))].sort();
+  const fill=(id,values,label)=>{const el=$(id),old=el.value;el.innerHTML='<option value="">'+label+'</option>'+values.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');el.value=values.includes(old)?old:'';};
+  fill('category',categories,'Toutes les catégories');fill('project',projects,'Tous les projets');
+ }
+ function filtered(){
+  const q=$('search').value.trim().toLocaleLowerCase('fr');
+  const c=$('category').value,p=$('project').value;
+  return notes.filter(n=>(!c||n.category===c)&&(!p||arr(n.projects).includes(p))&&(!q||[n.title,n.summary,n.raw_text,n.category,...arr(n.tags),...arr(n.projects),...arr(n.people)].join(' ').toLocaleLowerCase('fr').includes(q)));
+ }
+ function render(){
+  const list=filtered();$('count').textContent=list.length+' / '+notes.length+' note(s)';
+  $('notes').innerHTML=list.length?list.map(n=>'<article class="note '+(selected===n.id?'active':'')+'" data-id="'+esc(n.id)+'"><h3>'+esc(n.title||'Sans titre')+'</h3><div class="meta">'+esc(date(n.captured_at||n.created_at))+' · '+esc(n.category||'Sans catégorie')+'</div>'+(n.summary?'<p class="summary">'+esc(n.summary)+'</p>':'')+arr(n.tags).slice(0,5).map(t=>'<span class="tag">'+esc(t)+'</span>').join('')+'</article>').join(''):'<div class="empty">Aucune note trouvée.</div>';
+  $('notes').querySelectorAll('.note').forEach(el=>el.addEventListener('click',()=>{selected=el.dataset.id;render();showDetail();}));
+  if(selected&&!list.some(n=>String(n.id)===String(selected)))selected=null;
+  if(!selected&&list.length){selected=list[0].id;$('notes').querySelector('.note')?.classList.add('active');showDetail();}
+  if(!list.length)$('detail').innerHTML='<div class="empty">Aucun résultat.</div>';
+ }
+ function section(title,value){
+  const values=arr(value);if(!values.length)return '';
+  return '<h3>'+esc(title)+'</h3><ul>'+values.map(v=>'<li>'+esc(typeof v==='string'?v:JSON.stringify(v))+'</li>').join('')+'</ul>';
+ }
+ function showDetail(){
+  const n=notes.find(x=>String(x.id)===String(selected));if(!n)return;
+  $('detail').innerHTML='<div class="row" style="justify-content:space-between"><span class="meta">'+esc(date(n.captured_at||n.created_at))+'</span><button class="secondary" id="copy">Copier le texte original</button></div><h2>'+esc(n.title||'Sans titre')+'</h2><div class="meta">'+esc(n.category||'Sans catégorie')+'</div>'+(n.summary?'<p>'+esc(n.summary)+'</p>':'')+section('Texte original',n.raw_text?[n.raw_text]:[])+section('Projets',n.projects)+section('Tags',n.tags)+section('Personnes',n.people)+section('Actions',n.action_items)+section('Décisions',n.decisions)+section('Questions',n.questions);
+  $('copy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(n.raw_text||'');$('copy').textContent='Copié';setTimeout(()=>$('copy').textContent='Copier le texte original',1400);}catch(e){$('copy').textContent='Copie indisponible';}});
+ }
+ $('connect').addEventListener('click',async()=>{
+  token=$('token').value.trim();if(!token){$('status').textContent='Saisis ton APP_TOKEN.';return;}
+  $('connect').disabled=true;
+  try{await load();$('login').classList.add('hidden');$('app').classList.remove('hidden');}
+  catch(e){token='';$('status').textContent='Connexion impossible : '+e.message;}
+  finally{$('connect').disabled=false;}
+ });
+ $('refresh').addEventListener('click',()=>load().catch(e=>setStatus('Erreur : '+e.message)));
+ ['search','category','project'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{selected=null;render();}));
+ $('token').addEventListener('keydown',e=>{if(e.key==='Enter')$('connect').click();});
+})();
+</script></body></html>
